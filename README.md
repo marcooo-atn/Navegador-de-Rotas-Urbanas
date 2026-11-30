@@ -1,4 +1,4 @@
-# Navegador de Rotas Urbanas - Estrutura de Dados
+# Navegador de Rotas Urbanas (Tema 1) - Estrutura de Dados
 
 Trabalho Final de Estrutura de Dados (UNI-CET). Aplicativo em Python 3 para uma
 cidade **fictícia** (Nova Aurora): cadastro de locais, busca por nome com
@@ -82,4 +82,5 @@ integrante; merge com "Create a merge commit"; sem `push --force` na `main`.
 
 ## Declaração de uso de IA
 Uso de IA como apoio (a detalhar no relatório): geração do esqueleto inicial do
-projeto, dos TADs da Etapa 1, do menu e dos testes.
+projeto, dos TADs da Etapa 1, do menu e dos testes. Todo o código foi revisado
+e deve ser explicado por qualquer integrante na defesa.
