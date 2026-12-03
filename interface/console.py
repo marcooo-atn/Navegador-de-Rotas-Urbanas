@@ -10,7 +10,8 @@ MENU = """
  5) Autocompletar nome      12) Alcançáveis (DFS) e isolados
  6) Conectar locais         13) Listar ordenado (nome/avaliação/distância)
  7) Calcular rota (BFS)      v) Voltar (pilha de telas)
-                             0) Sair
+ 14) Percorrer rota (registra visitas)   15) Ranking de visitados
+ 16) Locais visitados em comum (2 usuários)    0) Sair
 """
 
 
@@ -177,6 +178,38 @@ def _listar_ordenado(mapa) -> None:
         print(f"[{local.id}] {local.nome} | {local.bairro} | {local.avaliacao}")
 
 
+def _percorrer(mapa) -> None:
+    usuario = _ler("Usuário: ")
+    a = _pedir_local(mapa, "Origem: ")
+    b = _pedir_local(mapa, "Destino: ") if a is not None else None
+    if a is None or b is None:
+        return
+    rota = mapa.percorrer_rota(usuario, a.id, b.id, _ler("Bairro a evitar (Enter = nenhum): ") or None)
+    if rota is None:
+        print("Não existe rota entre esses locais com essas restrições.")
+    else:
+        _mostrar_rota(rota)
+        print("Visitas registradas.")
+
+
+def _ranking(mapa) -> None:
+    ranking = mapa.ranking_visitados(5)
+    if len(ranking) == 0:
+        print("Ainda não há visitas registradas.")
+    posicao = 1
+    for local, contagem in ranking:
+        print(f"{posicao}. {local.nome} - {contagem} visita(s)")
+        posicao += 1
+
+
+def _em_comum(mapa) -> None:
+    comuns = mapa.roteiro_em_comum(_ler("Usuário A: "), _ler("Usuário B: "))
+    if len(comuns) == 0:
+        print("Nenhum local em comum.")
+    for local in comuns:
+        print(f"- {local.nome}")
+
+
 def _voltar(mapa) -> None:
     if mapa.navegacao.pode_voltar():
         print(f"Voltando para: {mapa.navegacao.voltar()}")
@@ -193,7 +226,8 @@ def executar(mapa) -> None:
              ("7", _rota, "Rota"), ("8", _solicitar, "Solicitar rota"),
              ("9", _atender, "Atender rota"), ("10", _historico, "Histórico"),
              ("11", _favoritos, "Favoritos"), ("12", _alcance, "Alcance"),
-             ("13", _listar_ordenado, "Ordenação"))
+             ("13", _listar_ordenado, "Ordenação"), ("14", _percorrer, "Percorrer rota"),
+             ("15", _ranking, "Ranking"), ("16", _em_comum, "Roteiro em comum"))
     while True:
         print(MENU)
         try:

@@ -8,6 +8,7 @@ from dominio.favoritos import Favoritos
 from dominio.historico import Historico
 from dominio.local import Local, Rota
 from dominio.navegacao import Navegacao
+from dominio.visitas import RegistroVisitas
 from tads.arvore_bst import ArvoreBST
 from algoritmos.ordenacao import obter_algoritmo
 from tads.excecoes import (ChaveDuplicadaError, ElementoInexistenteError,
@@ -15,6 +16,7 @@ from tads.excecoes import (ChaveDuplicadaError, ElementoInexistenteError,
 from tads.grafo import Grafo
 from tads.lista_encadeada import ListaEncadeada
 from tads.lista_estatica import ListaEstatica
+from tads.tabela_hash import TabelaHash
 
 
 def _chave(nome: str) -> str:
@@ -25,21 +27,26 @@ class MapaUrbano:
     def __init__(self, capacidade_locais: int = 100):
         self._grafo = Grafo(capacidade_locais)
         self._cadastro = Cadastro(capacidade_locais)
-        self._indice = ArvoreBST()        # chave: nome em minúsculas; valor: id
+        self._indice = ArvoreBST()        # nome em minúsculas -> id (autocompletar)
+        self._por_id = TabelaHash()       # id -> Local (acesso direto)
+        self._por_nome = TabelaHash()     # nome em minúsculas -> Local (acesso direto)
         self.favoritos = Favoritos()
         self.historico = Historico()
         self.navegacao = Navegacao()
+        self.visitas = RegistroVisitas()
 
     # --- cadastro ---------------------------------------------------------
     def adicionar_local(self, nome, bairro, categoria, avaliacao) -> Local:
         """Pré: nome não vazio e inédito; 0 <= avaliacao <= 5; há capacidade."""
         self._validar_campos(nome, avaliacao)
-        if self._indice.buscar(_chave(nome)) is not None:
+        if self._por_nome.contem(_chave(nome)):
             raise ChaveDuplicadaError(f"já existe um local chamado {nome!r}")
         id_local = self._grafo.adicionar_vertice()
         local = Local(id_local, nome.strip(), bairro, categoria, avaliacao)
         self._cadastro.incluir(local)
         self._indice.inserir(_chave(nome), id_local)
+        self._por_id.inserir(id_local, local)
+        self._por_nome.inserir(_chave(nome), local)
         return local
 
     def alterar_local(self, id_local, nome=None, bairro=None,
@@ -51,10 +58,12 @@ class MapaUrbano:
         if nome is not None:
             self._validar_campos(nome, local.avaliacao)
             if _chave(nome) != _chave(local.nome):
-                if self._indice.buscar(_chave(nome)) is not None:
+                if self._por_nome.contem(_chave(nome)):
                     raise ChaveDuplicadaError(f"já existe um local chamado {nome!r}")
                 self._indice.remover(_chave(local.nome))
                 self._indice.inserir(_chave(nome), id_local)
+                self._por_nome.remover(_chave(local.nome))
+                self._por_nome.inserir(_chave(nome), local)
             nome = nome.strip()
         self._cadastro.alterar(id_local, nome, bairro, categoria, avaliacao)
 
@@ -63,25 +72,28 @@ class MapaUrbano:
         local = self._exigir_local(id_local)
         self._cadastro.excluir(id_local)
         self._indice.remover(_chave(local.nome))
+        self._por_id.remover(id_local)
+        self._por_nome.remover(_chave(local.nome))
         self._grafo.remover_vertice(id_local)
         self.favoritos.remover_se_existir(id_local)
+        self.visitas.remover_local(id_local)
 
     def locais(self):
         return self._cadastro.listar()
 
     def buscar_por_nome(self, nome: str):
-        """Devolve o Local ou None (busca na BST, O(log n) em média)."""
-        no = self._indice.buscar(_chave(nome))
-        return None if no is None else self._cadastro.buscar_por_id(no.valor)
+        """Acesso direto pela tabela hash, O(1) em média. Local ou None."""
+        return self._por_nome.buscar(_chave(nome))
 
     def buscar_por_id(self, id_local: int):
-        return self._cadastro.buscar_por_id(id_local)
+        """Acesso direto pela tabela hash, O(1) em média. Local ou None."""
+        return self._por_id.buscar(id_local)
 
     def autocompletar(self, prefixo: str) -> ListaEncadeada:
         """Locais cujo nome começa com `prefixo`, em ordem alfabética."""
         res = ListaEncadeada()
         for chave in self._indice.autocompletar(_chave(prefixo)):
-            res.inserir_fim(self._cadastro.buscar_por_id(self._indice.buscar(chave).valor))
+            res.inserir_fim(self._por_nome.buscar(chave))
         return res
 
     # --- conexões ---------------------------------------------------------
@@ -112,17 +124,17 @@ class MapaUrbano:
             alvo = evitar_bairro.strip().lower()
 
             def bloqueado(v):
-                return self._cadastro.buscar_por_id(v).bairro.strip().lower() == alvo
+                return self._por_id.buscar(v).bairro.strip().lower() == alvo
 
         ids = self._grafo.menor_caminho_paradas(id_origem, id_destino, bloqueado)
         if ids is None:
             return None
         nomes = ListaEncadeada()
         for v in ids:
-            nomes.inserir_fim(self._cadastro.buscar_por_id(v).nome)
-        rota = Rota(self._cadastro.buscar_por_id(id_origem).nome,
-                    self._cadastro.buscar_por_id(id_destino).nome,
-                    nomes, self._grafo.custo_caminho(ids))
+            nomes.inserir_fim(self._por_id.buscar(v).nome)
+        rota = Rota(self._por_id.buscar(id_origem).nome,
+                    self._por_id.buscar(id_destino).nome,
+                    nomes, self._grafo.custo_caminho(ids), ids)
         self.historico.registrar(rota)
         return rota
 
@@ -136,6 +148,37 @@ class MapaUrbano:
         """Atende a solicitação mais antiga. Pré: fila não vazia."""
         id_origem, id_destino = self.navegacao.proxima_solicitacao()
         return self.calcular_rota(id_origem, id_destino)
+
+    def percorrer_rota(self, usuario: str, id_origem: int, id_destino: int,
+                       evitar_bairro=None):
+        """Calcula a rota e registra cada parada como visitada pelo usuário.
+
+        Devolve a `Rota` ou None se não há rota (nada é registrado).
+        """
+        rota = self.calcular_rota(id_origem, id_destino, evitar_bairro)
+        if rota is not None:
+            for id_local in rota.ids:
+                self.visitas.registrar(usuario, id_local)
+        return rota
+
+    def ranking_visitados(self, k: int = 5) -> ListaEncadeada:
+        """Os `k` locais mais visitados, como pares (Local, contagem)."""
+        res = ListaEncadeada()
+        for id_local, contagem in self.visitas.ranking(k):
+            res.inserir_fim((self._por_id.buscar(id_local), contagem))
+        return res
+
+    def roteiro_em_comum(self, usuario_a: str, usuario_b: str) -> ListaEncadeada:
+        """Locais visitados pelos dois usuários (interseção), em ordem de nome."""
+        comuns = self.visitas.em_comum(usuario_a, usuario_b)
+        locais = ListaEstatica(max(len(comuns), 1))
+        for id_local in comuns:
+            locais.inserir_fim(self._por_id.buscar(id_local))
+        obter_algoritmo("merge")(locais, lambda l: l.nome.lower())
+        res = ListaEncadeada()
+        for local in locais:
+            res.inserir_fim(local)
+        return res
 
     def alcancaveis(self, id_origem: int) -> ListaEncadeada:
         """Locais alcançáveis a partir da origem (DFS), como lista de Local."""
@@ -189,11 +232,11 @@ class MapaUrbano:
     def _para_locais(self, ids) -> ListaEncadeada:
         res = ListaEncadeada()
         for v in ids:
-            res.inserir_fim(self._cadastro.buscar_por_id(v))
+            res.inserir_fim(self._por_id.buscar(v))
         return res
 
     def _exigir_local(self, id_local: int) -> Local:
-        local = self._cadastro.buscar_por_id(id_local)
+        local = self._por_id.buscar(id_local)
         if local is None:
             raise ElementoInexistenteError(f"local {id_local} não existe")
         return local

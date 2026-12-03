@@ -21,3 +21,4 @@ class Rota:
     destino: str
     paradas: ListaEncadeada   # nomes dos locais, na ordem do trajeto
     distancia: float
+    ids: ListaEncadeada = None   # ids dos locais do trajeto, na mesma ordem
